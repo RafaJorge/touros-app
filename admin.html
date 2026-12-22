@@ -23,7 +23,7 @@ button{width:100%;margin-top:18px;padding:12px;background:#0B2A4A;color:#fff;bor
 <label>Seu usuário</label><input id="u" autocapitalize="none" autocomplete="username">
 <label>Sua senha atual</label><input id="p" type="password" autocomplete="current-password">
 <div id="gNew"><label id="lnu" style="display:none">Usuário a cadastrar</label><input id="nu" style="display:none" autocapitalize="none">
-<label id="lnp">Nova senha (mínimo 12 caracteres)</label><input id="np" type="password" autocomplete="new-password">
+<label id="lnp">Nova senha (mínimo 6 caracteres; pode ter símbolos como @ # ! $)</label><input id="np" type="password" autocomplete="new-password">
 <label id="lnp2">Repita a nova senha</label><input id="np2" type="password" autocomplete="new-password"></div>
 <div id="gRm" style="display:none"><label>Usuário a remover</label><input id="ru" autocapitalize="none"></div>
 <button id="go">Gerar users.json</button>
@@ -38,7 +38,7 @@ async function wk(pass,salt,iter,usage){const km=await crypto.subtle.importKey('
 async function newEntry(login,pass,K,iter){const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));const w=await wk(pass,salt,iter,['encrypt']);const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},w,K);return {id:await uid(login),salt:tb(salt),iv:tb(iv),wrapped:tb(ct)};}
 function sh(id,m){['e','o'].forEach(x=>$(x).style.display='none');$(id).innerHTML=m;$(id).style.display='block';}
 function ui(){const a=$('act').value;$('gRm').style.display=a==='rm'?'block':'none';$('gNew').style.display=a==='rm'?'none':'block';
- ['lnu','nu'].forEach(i=>$(i).style.display=a==='add'?'block':'none');$('lnp').textContent=a==='pw'?'Nova senha (mínimo 12 caracteres)':'Senha do novo usuário (mínimo 12 caracteres)';}
+ ['lnu','nu'].forEach(i=>$(i).style.display=a==='add'?'block':'none');$('lnp').textContent=a==='pw'?'Nova senha (mínimo 6 caracteres; pode ter símbolos como @ # ! $)':'Senha do novo usuário (mínimo 6 caracteres; pode ter símbolos como @ # ! $)';}
 $('act').addEventListener('change',ui);ui();
 $('go').addEventListener('click',async()=>{
  const btn=$('go');btn.disabled=true;btn.textContent='Verificando…';
@@ -48,7 +48,7 @@ $('go').addEventListener('click',async()=>{
   const myId=await uid($('u').value); const me=U.users.find(x=>x.id===myId);
   let K; try{ K=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64(me.iv)},await wk($('p').value,b64(me.salt),U.iter,['decrypt']),b64(me.wrapped)); }catch(x){ throw new Error('Usuário ou senha atual inválidos.'); }
   let msg;
-  if(act!=='rm'){ const np=$('np').value; if(np.length<12) throw new Error('A nova senha precisa ter pelo menos 12 caracteres.'); if(np!==$('np2').value) throw new Error('As duas senhas novas não conferem.'); }
+  if(act!=='rm'){ const np=$('np').value; if(np.length<6) throw new Error('A nova senha precisa ter pelo menos 6 caracteres.'); if(np!==$('np2').value) throw new Error('As duas senhas novas não conferem.'); }
   if(act==='pw'){ const e=await newEntry($('u').value,$('np').value,K,U.iter); U.users=U.users.map(x=>x.id===e.id?e:x); msg='Senha trocada.'; }
   else if(act==='add'){ const nu=$('nu').value.trim(); if(!nu) throw new Error('Informe o usuário a cadastrar.'); const e=await newEntry(nu,$('np').value,K,U.iter); if(U.users.some(x=>x.id===e.id)) throw new Error('Esse usuário já existe.'); U.users.push(e); msg='Usuário "'+nu+'" cadastrado.'; }
   else { const id=await uid($('ru').value); if(!U.users.some(x=>x.id===id)) throw new Error('Usuário a remover não encontrado.'); if(U.users.length<2) throw new Error('Não é possível remover o último usuário.'); if(id===me.id) throw new Error('Você não pode remover o próprio usuário.'); U.users=U.users.filter(x=>x.id!==id); msg='Usuário removido (para impedir cópias antigas, a chave também precisa ser trocada pelo administrador).'; }
