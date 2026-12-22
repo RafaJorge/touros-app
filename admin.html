@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>Gerenciar acessos — Central de Touros</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(160deg,#0B2A4A,#13406E);font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#13263F;padding:20px}
+.card{background:#fff;border-radius:6px;width:100%;max-width:440px;padding:28px;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+h1{font-family:Georgia,serif;font-size:21px;margin:0 0 4px}.sub{color:#5B6B7F;font-size:13px;margin:0 0 16px}
+label{display:block;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#5B6B7F;margin:12px 0 5px}
+input,select{width:100%;padding:10px 12px;border:1px solid #C5D3E2;border-radius:4px;font:inherit;font-size:16px;background:#fff}
+button{width:100%;margin-top:18px;padding:12px;background:#0B2A4A;color:#fff;border:0;border-radius:4px;font-size:15px;font-weight:600;cursor:pointer}button:disabled{opacity:.6}
+.msg{margin-top:14px;padding:10px 12px;border-radius:4px;font-size:13px;display:none;line-height:1.5}.err{background:#FDECEC;color:#8A1C1C}.ok{background:#E7F5EC;color:#14502A}
+.hr{border-top:1px solid #E1E8F0;margin:16px 0 0}a{color:#1F6FB5}
+</style></head><body>
+<div class="card">
+<h1>Gerenciar acessos</h1>
+<p class="sub">Troque sua senha, cadastre ou remova usuários. Nada é enviado a servidor: tudo é feito neste aparelho e você baixa o arquivo <b>users.json</b> atualizado.</p>
+<label>O que fazer</label>
+<select id="act"><option value="pw">Trocar minha senha</option><option value="add">Cadastrar novo usuário</option><option value="rm">Remover um usuário</option></select>
+<div class="hr"></div>
+<label>Seu usuário</label><input id="u" autocapitalize="none" autocomplete="username">
+<label>Sua senha atual</label><input id="p" type="password" autocomplete="current-password">
+<div id="gNew"><label id="lnu" style="display:none">Usuário a cadastrar</label><input id="nu" style="display:none" autocapitalize="none">
+<label id="lnp">Nova senha (mínimo 12 caracteres)</label><input id="np" type="password" autocomplete="new-password">
+<label id="lnp2">Repita a nova senha</label><input id="np2" type="password" autocomplete="new-password"></div>
+<div id="gRm" style="display:none"><label>Usuário a remover</label><input id="ru" autocapitalize="none"></div>
+<button id="go">Gerar users.json</button>
+<div class="msg err" id="e"></div><div class="msg ok" id="o"></div>
+</div>
+<script>
+const $=id=>document.getElementById(id), enc=new TextEncoder();
+const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)); const tb=u=>btoa(String.fromCharCode(...new Uint8Array(u)));
+const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+async function uid(l){return hex(await crypto.subtle.digest('SHA-256',enc.encode('touros:'+l.trim().toLowerCase()))).slice(0,16);}
+async function wk(pass,salt,iter,usage){const km=await crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:iter,hash:'SHA-256'},km,{name:'AES-GCM',length:256},false,usage);}
+async function newEntry(login,pass,K,iter){const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));const w=await wk(pass,salt,iter,['encrypt']);const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},w,K);return {id:await uid(login),salt:tb(salt),iv:tb(iv),wrapped:tb(ct)};}
+function sh(id,m){['e','o'].forEach(x=>$(x).style.display='none');$(id).innerHTML=m;$(id).style.display='block';}
+function ui(){const a=$('act').value;$('gRm').style.display=a==='rm'?'block':'none';$('gNew').style.display=a==='rm'?'none':'block';
+ ['lnu','nu'].forEach(i=>$(i).style.display=a==='add'?'block':'none');$('lnp').textContent=a==='pw'?'Nova senha (mínimo 12 caracteres)':'Senha do novo usuário (mínimo 12 caracteres)';}
+$('act').addEventListener('change',ui);ui();
+$('go').addEventListener('click',async()=>{
+ const btn=$('go');btn.disabled=true;btn.textContent='Verificando…';
+ try{
+  const act=$('act').value;
+  const U=await (await fetch('users.json',{cache:'no-store'})).json();
+  const myId=await uid($('u').value); const me=U.users.find(x=>x.id===myId);
+  let K; try{ K=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64(me.iv)},await wk($('p').value,b64(me.salt),U.iter,['decrypt']),b64(me.wrapped)); }catch(x){ throw new Error('Usuário ou senha atual inválidos.'); }
+  let msg;
+  if(act!=='rm'){ const np=$('np').value; if(np.length<12) throw new Error('A nova senha precisa ter pelo menos 12 caracteres.'); if(np!==$('np2').value) throw new Error('As duas senhas novas não conferem.'); }
+  if(act==='pw'){ const e=await newEntry($('u').value,$('np').value,K,U.iter); U.users=U.users.map(x=>x.id===e.id?e:x); msg='Senha trocada.'; }
+  else if(act==='add'){ const nu=$('nu').value.trim(); if(!nu) throw new Error('Informe o usuário a cadastrar.'); const e=await newEntry(nu,$('np').value,K,U.iter); if(U.users.some(x=>x.id===e.id)) throw new Error('Esse usuário já existe.'); U.users.push(e); msg='Usuário "'+nu+'" cadastrado.'; }
+  else { const id=await uid($('ru').value); if(!U.users.some(x=>x.id===id)) throw new Error('Usuário a remover não encontrado.'); if(U.users.length<2) throw new Error('Não é possível remover o último usuário.'); if(id===me.id) throw new Error('Você não pode remover o próprio usuário.'); U.users=U.users.filter(x=>x.id!==id); msg='Usuário removido (para impedir cópias antigas, a chave também precisa ser trocada pelo administrador).'; }
+  const blob=new Blob([JSON.stringify(U,null,1)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='users.json';document.body.appendChild(a);a.click();a.remove();
+  sh('o','<b>'+msg+'</b><br>O arquivo <b>users.json</b> foi baixado. Agora, no GitHub: abra o repositório <b>touros-app</b> → <b>Add file → Upload files</b> → arraste o <b>users.json</b> (substitui o antigo) → <b>Commit changes</b>. Em 1 a 2 minutos o site usa a nova lista.');
+ }catch(x){ sh('e',x.message||'Não foi possível concluir.'); }
+ btn.disabled=false;btn.textContent='Gerar users.json';
+});
+</script></body></html>
